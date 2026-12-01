@@ -3,8 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createPublicClient,
-  createWalletClient,
-  custom,
   formatUnits,
   http,
   isAddress,
@@ -176,7 +174,7 @@ export default function MorphOmniDashboard() {
       const freshAccounts: string[] = await window.ethereum.request({
         method: 'eth_requestAccounts',
       });
-      const activeAccount = (freshAccounts[0] || account).toLowerCase() as Address;
+      const activeAccount = (freshAccounts[0] || account || '').toLowerCase();
       if (!isAddress(activeAccount)) {
         throw new Error('Could not read active wallet address from MetaMask.');
       }
@@ -194,19 +192,16 @@ export default function MorphOmniDashboard() {
         return;
       }
 
-      const walletClient = createWalletClient({
-        account: activeAccount,
-        transport: custom(window.ethereum),
-      });
-
-      const txHash = await walletClient.sendTransaction({
-        account: activeAccount,
-        chain: null,
-        to: cleanRouter.toLowerCase() as Address,
-        value: 0n,
-        gas: 60000n,
-        data: wireFrame.fullHex,
-      });
+      const txHash = (await window.ethereum.request({
+        method: 'eth_sendTransaction',
+        params: [
+          {
+            from: activeAccount,
+            to: cleanRouter.toLowerCase(),
+            data: wireFrame.fullHex,
+          },
+        ],
+      })) as Hex;
 
       setLastOriginTx(txHash);
       setStep((s) => (s + 1) % 65535);
@@ -217,7 +212,7 @@ export default function MorphOmniDashboard() {
     } catch (err: any) {
       setStatusMsg({
         type: 'err',
-        text: err?.shortMessage || err?.message || 'Transaction failed.',
+        text: err?.message || 'Transaction failed.',
       });
     } finally {
       setIsSending(false);
