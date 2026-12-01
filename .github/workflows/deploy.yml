@@ -1,26 +1,22 @@
-name: Check Lasna & Base Bridge Reserves
+name: Build & Verify M-O-R-P-H Contracts
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
-  check-reserves:
+  build:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Inspect Reserves & Settlements
+      - name: Compile Contracts & Verify Live Deployments
         run: |
-          VAULT=0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7
-          BASE_HUB=0xeDb4794ebe89E7dE5be6FaF8AedF44588A6D5752
-          SEPOLIA_HUB=0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1
-          SYS=0x0000000000000000000000000000000000fffFfF
-          PROXY=0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6
-
-          echo "TOTAL_SETTLEMENTS=$(cast call $VAULT 'totalSettlements()(uint256)' --rpc-url https://sepolia.base.org)"
-          echo "Base-Hub Reserves: $(cast call $SYS 'reserves(address)(uint256)' $BASE_HUB --rpc-url https://lasna-rpc.rnk.dev/)"
-          echo "Base-Hub Debt: $(cast call $SYS 'debt(address)(uint256)' $BASE_HUB --rpc-url https://lasna-rpc.rnk.dev/)"
-          echo "Sepolia-Hub Reserves: $(cast call $SYS 'reserves(address)(uint256)' $SEPOLIA_HUB --rpc-url https://lasna-rpc.rnk.dev/)"
-          echo "Base Proxy Reserves for Vault: $(cast call $PROXY 'reserves(address)(uint256)' $VAULT --rpc-url https://sepolia.base.org)"
-          echo "Base Proxy Debt for Vault: $(cast call $PROXY 'debt(address)(uint256)' $VAULT --rpc-url https://sepolia.base.org)"
+          forge build
+          cast call 0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7 "callbackProxy()(address)" --rpc-url https://sepolia.base.org
+          cast call 0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1 "destinationVault()(address)" --rpc-url https://lasna-rpc.rnk.dev/
