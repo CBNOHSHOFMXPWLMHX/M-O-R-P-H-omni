@@ -7,6 +7,9 @@ jobs:
   fund-and-trigger:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
@@ -17,10 +20,11 @@ jobs:
           DEPLOYER=$(cast wallet address --private-key "$PK")
           echo "Deployer: $DEPLOYER"
 
-          # 1. Находим адрес MorphReactiveHub в сети Reactive Lasna
           HUB_ADDR=""
-          for n in 0 1 2 3 4 5 6 7 8 9 10; do
-            CAND=$(cast compute-address "$DEPLOYER" --nonce "$n" | awk '/Computed Address:/ {print $3}')
+          # 1. Ищем адрес MorphReactiveHub по всем адресам в репозитории и nonces 0..30
+          CANDIDATES=$( (grep -rhoE '0x[a-fA-F0-9]{40}' . || true; for n in $(seq 0 30); do cast compute-address "$DEPLOYER" --nonce "$n" | grep -oE '0x[a-fA-F0-9]{40}' || true; done) | tr '[:upper:]' '[:lower:]' | sort -u )
+
+          for CAND in $CANDIDATES; do
             CODE=$(cast code "$CAND" --rpc-url https://lasna-rpc.rnk.dev/ 2>/dev/null || echo "0x")
             if [ "$CODE" != "0x" ] && [ -n "$CODE" ]; then
               ROUTER=$(cast call "$CAND" "originRouter()(address)" --rpc-url https://lasna-rpc.rnk.dev/ 2>/dev/null || echo "")
@@ -30,9 +34,23 @@ jobs:
               fi
             fi
           done
+
+          # Если хаб ещё не задеплоен в Lasna — деплоим его с балансом 0.1 lREACT
+          if [ -z "$HUB_ADDR" ]; then
+            echo "Deploying MorphReactiveHub on Reactive Lasna..."
+            DEPLOY_OUT=$(forge create contracts/MorphReactiveHub.sol:MorphReactiveHub \
+              --rpc-url https://lasna-rpc.rnk.dev/ \
+              --private-key "$PK" \
+              --value 0.1ether \
+              --broadcast \
+              --constructor-args 11155111 0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E 84532 0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7)
+            echo "$DEPLOY_OUT"
+            HUB_ADDR=$(echo "$DEPLOY_OUT" | grep -i "Deployed to:" | grep -oE '0x[a-fA-F0-9]{40}')
+          fi
+
           echo "MORPH_REACTIVE_HUB=$HUB_ADDR"
 
-          # 2. Пополняем депозит газа хаба в Reactive Lasna (0.1 lREACT)
+          # 2. Пополняем газовый резерв хаба в системном контракте Reactive Lasna (0.1 lREACT)
           cast send 0x0000000000000000000000000000000000fffFfF "depositTo(address)" "$HUB_ADDR" \
             --value 0.1ether \
             --rpc-url https://lasna-rpc.rnk.dev/ \
@@ -46,7 +64,12 @@ jobs:
             --rpc-url https://sepolia.base.org \
             --private-key "$PK"
 
-          # 4. Отправляем 10-байтный кадр (mode=1, epochMod=1, step=2, slot=0 -> 15 mUSDC) в Sepolia
-          cast send 0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E 0x41000200391a00000008 \
+          # 4. Отправляем 10-байтный кадр (mode=1, epochMod=1, step=3, slot=0 -> 15 mUSDC) в Sepolia
+          cast send 0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E 0x41000300391a00000008 \
             --rpc-url https://ethereum-sepolia-rpc.publicnode.com \
             --private-key "$PK"
+
+          # 5. Ждём 20 секунд и проверяем счётчик выполненных выплат в Base Sepolia
+          sleep 20
+          SETTLEMENTS=$(cast call 0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7 "totalSettlements()(uint256)" --rpc-url https://sepolia.base.org)
+          echo "TOTAL_SETTLEMENTS=$SETTLEMENTS"
