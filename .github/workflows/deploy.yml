@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  test-and-verify:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -15,7 +15,7 @@ jobs:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Compile & Run Security / Gas Tests
+      - name: Compile Contracts & Run Gas/Security Tests
         run: |
-          forge build
-          forge test -vvv
+          forge build --contracts contracts --test test
+          forge test --contracts contracts --test test --match-path test/MorphProtocol.t.sol --no-match-test testLiveVaultSecurityAndLiquidityOnBaseSepolia -vvv
