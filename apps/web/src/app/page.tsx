@@ -14,6 +14,11 @@ import {
 const DEFAULT_ORIGIN_ROUTER = '0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E';
 const DEFAULT_DEST_VAULT = '0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7';
 
+function parseAddress(value: string): Address | undefined {
+  const address = value.trim();
+  return isAddress(address) ? address : undefined;
+}
+
 const VAULT_ABI = parseAbi([
   'function settlementToken() view returns (address)',
   'function totalSettlements() view returns (uint256)',
@@ -51,13 +56,13 @@ export default function MorphOmniDashboard() {
     Number(process.env.NEXT_PUBLIC_ORIGIN_CHAIN_ID || 11155111)
   );
   const [originRouter, setOriginRouter] = useState<string>(
-    process.env.NEXT_PUBLIC_ORIGIN_ROUTER || DEFAULT_ORIGIN_ROUTER
+    process.env.NEXT_PUBLIC_ORIGIN_ROUTER?.trim() || DEFAULT_ORIGIN_ROUTER
   );
   const [destRpcUrl, setDestRpcUrl] = useState<string>(
     process.env.NEXT_PUBLIC_DEST_RPC_URL || 'https://sepolia.base.org'
   );
   const [destVault, setDestVault] = useState<string>(
-    process.env.NEXT_PUBLIC_DESTINATION_VAULT || DEFAULT_DEST_VAULT
+    process.env.NEXT_PUBLIC_DESTINATION_VAULT?.trim() || DEFAULT_DEST_VAULT
   );
 
   const [morphSlot, setMorphSlot] = useState<number>(0);
@@ -158,8 +163,8 @@ export default function MorphOmniDashboard() {
       return;
     }
 
-    const cleanRouter = originRouter.trim();
-    if (!isAddress(cleanRouter)) {
+    const cleanRouter = parseAddress(originRouter);
+    if (!cleanRouter) {
       setStatusMsg({ type: 'err', text: 'Enter a valid MorphOriginRouter address first.' });
       return;
     }
@@ -174,8 +179,8 @@ export default function MorphOmniDashboard() {
       const freshAccounts: string[] = await window.ethereum.request({
         method: 'eth_requestAccounts',
       });
-      const activeAccount = (freshAccounts[0] || account || '').toLowerCase();
-      if (!isAddress(activeAccount)) {
+      const activeAccount = parseAddress((freshAccounts[0] || account).toLowerCase());
+      if (!activeAccount) {
         throw new Error('Could not read active wallet address from MetaMask.');
       }
       setAccount(activeAccount);
@@ -220,16 +225,14 @@ export default function MorphOmniDashboard() {
   };
 
   const syncDestinationState = useCallback(async () => {
-    const cleanVault = destVault.trim();
-    if (!isAddress(cleanVault) || !destRpcUrl.startsWith('http')) return;
+    const vaultAddr = parseAddress(destVault);
+    if (!vaultAddr || !destRpcUrl.startsWith('http')) return;
 
     setIsSyncing(true);
     try {
       const client = createPublicClient({
         transport: http(destRpcUrl),
       });
-
-      const vaultAddr = cleanVault as Address;
 
       const [tokenAddr, totalRaw] = await Promise.all([
         client.readContract({
@@ -247,12 +250,13 @@ export default function MorphOmniDashboard() {
       const total = Number(totalRaw);
       setTotalCount(total);
 
-      if (account && isAddress(account)) {
+      const balanceAccount = parseAddress(account);
+      if (balanceAccount) {
         const bal = await client.readContract({
           address: tokenAddr,
           abi: ERC20_ABI,
           functionName: 'balanceOf',
-          args: [account as Address],
+          args: [balanceAccount],
         });
         setMUsdcBalance(Number(formatUnits(bal, 6)).toFixed(2));
       }
