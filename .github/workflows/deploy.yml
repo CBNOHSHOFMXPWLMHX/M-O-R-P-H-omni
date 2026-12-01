@@ -1,61 +1,41 @@
-name: Deploy Funded Reactive Hub & Trigger 10B Frame
+name: Diagnose Cross-Chain Pipeline
 
 on:
   workflow_dispatch:
 
 jobs:
-  deploy-and-trigger:
+  diagnose:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Deploy Funded Hub, Deposit Reserves & Send 10B Frame
-        env:
-          PK: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+      - name: Inspect Lasna RVM & Base CallbackProxy
         run: |
-          SYS=0x0000000000000000000000000000000000fffFfF
-          ROUTER=0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E
+          HUB=0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1
           VAULT=0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7
+          SYS=0x0000000000000000000000000000000000fffFfF
+          PROXY=0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6
+          RVM=0x866F778D2e488c966A63eBe4A40B86ebf65D9EE4
 
-          echo "=== 1. Deploy Funded MorphReactiveHub on Lasna ==="
-          DEPLOY_OUT=$(forge create contracts/MorphReactiveHub.sol:MorphReactiveHub \
-            --rpc-url https://lasna-rpc.rnk.dev/ \
-            --private-key "$PK" \
-            --value 0.1ether \
-            --broadcast \
-            --constructor-args 11155111 $ROUTER 84532 $VAULT)
-          echo "$DEPLOY_OUT"
+          echo "=== 1. Lasna Hub Reserves & Debt ==="
+          echo "Reserves: $(cast call $SYS 'reserves(address)(uint256)' $HUB --rpc-url https://lasna-rpc.rnk.dev/)"
+          echo "Debt: $(cast call $SYS 'debt(address)(uint256)' $HUB --rpc-url https://lasna-rpc.rnk.dev/)"
 
-          NEW_HUB=$(echo "$DEPLOY_OUT" | grep -i "Deployed to:" | grep -oE '0x[a-fA-F0-9]{40}')
-          echo "NEW_MORPH_REACTIVE_HUB=$NEW_HUB"
+          echo "=== 2. ReactVM Transactions (Lasna RPC) ==="
+          curl -s -X POST https://lasna-rpc.rnk.dev/ \
+            -H "Content-Type: application/json" \
+            --data "{\"jsonrpc\":\"2.0\",\"method\":\"rnk_getTransactionsByRvmId\",\"params\":[\"$RVM\",0,10],\"id\":1}"
+          echo ""
 
-          echo "=== 2. Deposit Gas Reserves in System Contract ==="
-          cast send $SYS "depositTo(address)" "$NEW_HUB" \
-            --value 0.1ether \
-            --rpc-url https://lasna-rpc.rnk.dev/ \
-            --private-key "$PK"
+          echo "=== 3. Base Sepolia CallbackProxy State ==="
+          echo "Proxy Reserves for Vault: $(cast call $PROXY 'reserves(address)(uint256)' $VAULT --rpc-url https://sepolia.base.org || echo 'n/a')"
+          echo "Proxy Debt for Vault: $(cast call $PROXY 'debt(address)(uint256)' $VAULT --rpc-url https://sepolia.base.org || echo 'n/a')"
+          echo "Vault ETH balance: $(cast balance $VAULT --rpc-url https://sepolia.base.org)"
 
-          echo "Hub Reserves: $(cast call $SYS 'reserves(address)(uint256)' $NEW_HUB --rpc-url https://lasna-rpc.rnk.dev/)"
-
-          echo "=== 3. Send 10-Byte Frame (step=5) on Ethereum Sepolia ==="
-          cast send $ROUTER 0x41000500391a00000008 \
-            --rpc-url https://ethereum-sepolia-rpc.publicnode.com \
-            --private-key "$PK"
-
-          echo "Waiting 40s for Reactive Network cross-chain settlement..."
-          sleep 40
-
-          echo "=== 4. Cross-Chain Verification ==="
-          echo "TOTAL_SETTLEMENTS=$(cast call $VAULT 'totalSettlements()(uint256)' --rpc-url https://sepolia.base.org)"
-
-          LASNA_CUR=$(cast block-number --rpc-url https://lasna-rpc.rnk.dev/)
-          echo "Lasna Hub Logs:"
-          cast logs --address "$NEW_HUB" --from-block $((LASNA_CUR - 200)) --rpc-url https://lasna-rpc.rnk.dev/ || true
-
-          BASE_CUR=$(cast block-number --rpc-url https://sepolia.base.org)
-          echo "Base Vault Logs:"
-          cast logs --address "$VAULT" --from-block $((BASE_CUR - 200)) --rpc-url https://sepolia.base.org || true
+          echo "=== 4. Simulate Callback Execution on Base Sepolia ==="
+          cast call $VAULT "onMorphCallback(address,uint256,address,uint8,uint16,uint8,bytes10)" \
+            $RVM 11155111 $RVM 1 5 0 0x41000500391a00000008 \
+            --from $PROXY \
+            --rpc-url https://sepolia.base.org
+          echo "Simulation OK!"
