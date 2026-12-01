@@ -1,75 +1,50 @@
-name: Fund Reactive Gas & Trigger 10B Frame
+name: Clear Reactive Debt & Verify Settlement
 
 on:
   workflow_dispatch:
 
 jobs:
-  fund-and-trigger:
+  verify:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Deposit Callback Gas & Send 10-Byte Intent
+      - name: Cover Debt, Verify Config & Trigger 10B Frame
         env:
           PK: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
         run: |
-          DEPLOYER=$(cast wallet address --private-key "$PK")
-          echo "Deployer: $DEPLOYER"
+          HUB=0xc0b23ff2d36b37bd37e502ad546a61e66ec5e8d7
+          VAULT=0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7
+          SYS=0x0000000000000000000000000000000000fffFfF
 
-          HUB_ADDR=""
-          # 1. Ищем адрес MorphReactiveHub по всем адресам в репозитории и nonces 0..30
-          CANDIDATES=$( (grep -rhoE '0x[a-fA-F0-9]{40}' . || true; for n in $(seq 0 30); do cast compute-address "$DEPLOYER" --nonce "$n" | grep -oE '0x[a-fA-F0-9]{40}' || true; done) | tr '[:upper:]' '[:lower:]' | sort -u )
+          echo "=== 1. Reactive Lasna Hub Check ==="
+          echo "Debt before: $(cast call $SYS 'debt(address)(uint256)' $HUB --rpc-url https://lasna-rpc.rnk.dev/ || echo 'n/a')"
+          echo "Reserves: $(cast call $SYS 'reserves(address)(uint256)' $HUB --rpc-url https://lasna-rpc.rnk.dev/ || echo 'n/a')"
+          echo "Hub originChainId: $(cast call $HUB 'originChainId()(uint256)' --rpc-url https://lasna-rpc.rnk.dev/)"
+          echo "Hub destChainId: $(cast call $HUB 'destinationChainId()(uint256)' --rpc-url https://lasna-rpc.rnk.dev/)"
+          echo "Hub destVault: $(cast call $HUB 'destinationVault()(address)' --rpc-url https://lasna-rpc.rnk.dev/)"
 
-          for CAND in $CANDIDATES; do
-            CODE=$(cast code "$CAND" --rpc-url https://lasna-rpc.rnk.dev/ 2>/dev/null || echo "0x")
-            if [ "$CODE" != "0x" ] && [ -n "$CODE" ]; then
-              ROUTER=$(cast call "$CAND" "originRouter()(address)" --rpc-url https://lasna-rpc.rnk.dev/ 2>/dev/null || echo "")
-              if [ "${ROUTER,,}" = "0x7b9d9bb65b71ee98646bb1008bf1574faea1406e" ]; then
-                HUB_ADDR="$CAND"
-                break
-              fi
-            fi
-          done
-
-          # Если хаб ещё не задеплоен в Lasna — деплоим его с балансом 0.1 lREACT
-          if [ -z "$HUB_ADDR" ]; then
-            echo "Deploying MorphReactiveHub on Reactive Lasna..."
-            DEPLOY_OUT=$(forge create contracts/MorphReactiveHub.sol:MorphReactiveHub \
-              --rpc-url https://lasna-rpc.rnk.dev/ \
-              --private-key "$PK" \
-              --value 0.1ether \
-              --broadcast \
-              --constructor-args 11155111 0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E 84532 0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7)
-            echo "$DEPLOY_OUT"
-            HUB_ADDR=$(echo "$DEPLOY_OUT" | grep -i "Deployed to:" | grep -oE '0x[a-fA-F0-9]{40}')
-          fi
-
-          echo "MORPH_REACTIVE_HUB=$HUB_ADDR"
-
-          # 2. Пополняем газовый резерв хаба в системном контракте Reactive Lasna (0.1 lREACT)
-          cast send 0x0000000000000000000000000000000000fffFfF "depositTo(address)" "$HUB_ADDR" \
-            --value 0.1ether \
+          # Погашаем накопленный долг хаба в Reactive Lasna, если он блокирует react()
+          cast send $SYS "coverDebt(address)" $HUB \
             --rpc-url https://lasna-rpc.rnk.dev/ \
-            --private-key "$PK"
+            --private-key "$PK" || true
 
-          # 3. Пополняем депозит газа сейфа в CallbackProxy на Base Sepolia (0.001 ETH)
-          CALLBACK_PROXY=$(cast call 0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7 "callbackProxy()(address)" --rpc-url https://sepolia.base.org)
-          echo "BASE_CALLBACK_PROXY=$CALLBACK_PROXY"
-          cast send "$CALLBACK_PROXY" "depositTo(address)" 0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7 \
-            --value 0.001ether \
-            --rpc-url https://sepolia.base.org \
-            --private-key "$PK"
+          echo "=== 2. Base Sepolia Vault Check ==="
+          echo "Vault callbackProxy: $(cast call $VAULT 'callbackProxy()(address)' --rpc-url https://sepolia.base.org)"
+          echo "Vault authorizedRvmId: $(cast call $VAULT 'authorizedRvmId()(address)' --rpc-url https://sepolia.base.org)"
 
-          # 4. Отправляем 10-байтный кадр (mode=1, epochMod=1, step=3, slot=0 -> 15 mUSDC) в Sepolia
-          cast send 0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E 0x41000300391a00000008 \
+          echo "=== 3. Send 10-Byte Frame (step=4) on Sepolia ==="
+          cast send 0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E 0x41000400391a00000008 \
             --rpc-url https://ethereum-sepolia-rpc.publicnode.com \
             --private-key "$PK"
 
-          # 5. Ждём 20 секунд и проверяем счётчик выполненных выплат в Base Sepolia
-          sleep 20
-          SETTLEMENTS=$(cast call 0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7 "totalSettlements()(uint256)" --rpc-url https://sepolia.base.org)
-          echo "TOTAL_SETTLEMENTS=$SETTLEMENTS"
+          echo "Waiting 35s for Reactive Network cross-chain execution..."
+          sleep 35
+
+          echo "=== 4. Result ==="
+          echo "TOTAL_SETTLEMENTS=$(cast call $VAULT 'totalSettlements()(uint256)' --rpc-url https://sepolia.base.org)"
+          echo "Lasna Hub Logs:"
+          cast logs --address $HUB --from-block latest-50 --rpc-url https://lasna-rpc.rnk.dev/ || true
+          echo "Base Vault Logs:"
+          cast logs --address $VAULT --from-block latest-50 --rpc-url https://sepolia.base.org || true
