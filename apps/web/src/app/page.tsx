@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createPublicClient,
+  createWalletClient,
+  custom,
   formatUnits,
   http,
   isAddress,
@@ -10,6 +12,9 @@ import {
   type Address,
   type Hex,
 } from 'viem';
+
+const DEFAULT_ORIGIN_ROUTER = '0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E';
+const DEFAULT_DEST_VAULT = '0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7';
 
 const VAULT_ABI = parseAbi([
   'function settlementToken() view returns (address)',
@@ -41,29 +46,25 @@ declare global {
 }
 
 export default function MorphOmniDashboard() {
-  // Wallet state
   const [account, setAccount] = useState<string>('');
   const [walletChainId, setWalletChainId] = useState<number | null>(null);
 
-  // Network & Contract configuration (pre-filled from env or editable in UI)
   const [originChainId, setOriginChainId] = useState<number>(
     Number(process.env.NEXT_PUBLIC_ORIGIN_CHAIN_ID || 11155111)
   );
   const [originRouter, setOriginRouter] = useState<string>(
-    process.env.NEXT_PUBLIC_ORIGIN_ROUTER || ''
+    process.env.NEXT_PUBLIC_ORIGIN_ROUTER || DEFAULT_ORIGIN_ROUTER
   );
   const [destRpcUrl, setDestRpcUrl] = useState<string>(
     process.env.NEXT_PUBLIC_DEST_RPC_URL || 'https://sepolia.base.org'
   );
   const [destVault, setDestVault] = useState<string>(
-    process.env.NEXT_PUBLIC_DESTINATION_VAULT || ''
+    process.env.NEXT_PUBLIC_DESTINATION_VAULT || DEFAULT_DEST_VAULT
   );
 
-  // 10-byte MIP-001 frame parameters
   const [morphSlot, setMorphSlot] = useState<number>(0);
   const [step, setStep] = useState<number>(() => Math.floor(Date.now() / 1000) % 60000);
 
-  // Tx & Live polling state
   const [isSending, setIsSending] = useState<boolean>(false);
   const [lastOriginTx, setLastOriginTx] = useState<string>('');
   const [statusMsg, setStatusMsg] = useState<{ type: 'info' | 'ok' | 'err'; text: string } | null>(
@@ -75,7 +76,6 @@ export default function MorphOmniDashboard() {
   const [settlements, setSettlements] = useState<SettlementItem[]>([]);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
-  // Build exact 10-byte MIP-001 frame (mode 0b01 = omnichain payment, epoch = 1 -> 0x41)
   const wireFrame = useMemo(() => {
     const headerHex = '41';
     const stepClamped = Math.max(0, Math.min(65535, Number(step) || 0));
@@ -84,7 +84,6 @@ export default function MorphOmniDashboard() {
     const stepHex = stepClamped.toString(16).padStart(4, '0');
     const slotHex = slotClamped.toString(16).padStart(2, '0');
 
-    // Deterministic 16-bit masked shard + 32-bit MAC tag for frame display
     const shardVal = ((stepClamped * 7919 + slotClamped * 257 + 0x1a2b) & 0xffff) >>> 0;
     const macVal = ((stepClamped * 2654435761) ^ (slotClamped * 40503) ^ 0x9e3779b9) >>> 0;
 
@@ -104,12 +103,11 @@ export default function MorphOmniDashboard() {
     };
   }, [step, morphSlot]);
 
-  // Connect MetaMask
   const connectWallet = async () => {
     if (typeof window === 'undefined' || !window.ethereum) {
       setStatusMsg({
         type: 'err',
-        text: 'MetaMask not detected. Open this page in MetaMask browser or desktop extension.',
+        text: 'MetaMask not detected. Open this page inside MetaMask browser.',
       });
       return;
     }
@@ -144,7 +142,6 @@ export default function MorphOmniDashboard() {
     };
   }, []);
 
-  // Switch MetaMask to Origin Chain
   const switchToOriginChain = async () => {
     if (!window.ethereum) return;
     try {
@@ -157,18 +154,15 @@ export default function MorphOmniDashboard() {
     }
   };
 
-  // Send raw 10-byte payload to MorphOriginRouter (zero ABI selector, zero ETH)
   const sendTenByteIntent = async () => {
-    if (!account) {
-      await connectWallet();
+    if (typeof window === 'undefined' || !window.ethereum) {
+      setStatusMsg({ type: 'err', text: 'MetaMask provider not found.' });
       return;
     }
-    if (!isAddress(originRouter)) {
+
+    const cleanRouter = originRouter.trim();
+    if (!isAddress(cleanRouter)) {
       setStatusMsg({ type: 'err', text: 'Enter a valid MorphOriginRouter address first.' });
-      return;
-    }
-    if (walletChainId !== originChainId) {
-      await switchToOriginChain();
       return;
     }
 
@@ -179,16 +173,39 @@ export default function MorphOmniDashboard() {
     });
 
     try {
-      const txHash: string = await window.ethereum.request({
-        method: 'eth_sendTransaction',
-        params: [
-          {
-            from: account,
-            to: originRouter,
-            value: '0x0',
-            data: wireFrame.fullHex,
-          },
-        ],
+      const freshAccounts: string[] = await window.ethereum.request({
+        method: 'eth_requestAccounts',
+      });
+      const activeAccount = (freshAccounts[0] || account).toLowerCase() as Address;
+      if (!isAddress(activeAccount)) {
+        throw new Error('Could not read active wallet address from MetaMask.');
+      }
+      setAccount(activeAccount);
+
+      const chainHex: string = await window.ethereum.request({
+        method: 'eth_chainId',
+      });
+      const currentChain = parseInt(chainHex, 16);
+      setWalletChainId(currentChain);
+
+      if (currentChain !== originChainId) {
+        setIsSending(false);
+        await switchToOriginChain();
+        return;
+      }
+
+      const walletClient = createWalletClient({
+        account: activeAccount,
+        transport: custom(window.ethereum),
+      });
+
+      const txHash = await walletClient.sendTransaction({
+        account: activeAccount,
+        chain: null,
+        to: cleanRouter.toLowerCase() as Address,
+        value: 0n,
+        gas: 60000n,
+        data: wireFrame.fullHex,
       });
 
       setLastOriginTx(txHash);
@@ -198,15 +215,18 @@ export default function MorphOmniDashboard() {
         text: '10-byte frame broadcast! Reactive Network is catching the LOG2 event and settling on destination chain...',
       });
     } catch (err: any) {
-      setStatusMsg({ type: 'err', text: err?.message || 'Transaction failed.' });
+      setStatusMsg({
+        type: 'err',
+        text: err?.shortMessage || err?.message || 'Transaction failed.',
+      });
     } finally {
       setIsSending(false);
     }
   };
 
-  // Poll Destination Chain Vault & mUSDC balance
   const syncDestinationState = useCallback(async () => {
-    if (!isAddress(destVault) || !destRpcUrl.startsWith('http')) return;
+    const cleanVault = destVault.trim();
+    if (!isAddress(cleanVault) || !destRpcUrl.startsWith('http')) return;
 
     setIsSyncing(true);
     try {
@@ -214,7 +234,7 @@ export default function MorphOmniDashboard() {
         transport: http(destRpcUrl),
       });
 
-      const vaultAddr = destVault as Address;
+      const vaultAddr = cleanVault as Address;
 
       const [tokenAddr, totalRaw] = await Promise.all([
         client.readContract({
@@ -273,7 +293,7 @@ export default function MorphOmniDashboard() {
 
       setSettlements(records);
     } catch {
-      // Silent retry on transient RPC error
+      // Silent retry
     } finally {
       setIsSyncing(false);
     }
@@ -303,7 +323,6 @@ export default function MorphOmniDashboard() {
       }}
     >
       <div style={{ maxWidth: '980px', margin: '0 auto' }}>
-        {/* Header */}
         <header
           style={{
             display: 'flex',
@@ -345,7 +364,6 @@ export default function MorphOmniDashboard() {
           </button>
         </header>
 
-        {/* Status Banner */}
         {statusMsg && (
           <div
             style={{
@@ -390,7 +408,6 @@ export default function MorphOmniDashboard() {
           </div>
         )}
 
-        {/* Contract Addresses Setup */}
         <section
           style={{
             background: '#0f1420',
@@ -451,7 +468,6 @@ export default function MorphOmniDashboard() {
           </div>
         </section>
 
-        {/* Main Two-Column Grid */}
         <div
           style={{
             display: 'grid',
@@ -460,7 +476,6 @@ export default function MorphOmniDashboard() {
             marginBottom: '20px',
           }}
         >
-          {/* Left: 10-Byte Trigger */}
           <section
             style={{
               background: '#0f1420',
@@ -543,7 +558,6 @@ export default function MorphOmniDashboard() {
             </button>
           </section>
 
-          {/* Right: Destination Vault Live State */}
           <section
             style={{
               background: '#0f1420',
@@ -614,7 +628,6 @@ export default function MorphOmniDashboard() {
           </section>
         </div>
 
-        {/* Live Settlement History Feed */}
         <section
           style={{
             background: '#0f1420',
@@ -629,7 +642,7 @@ export default function MorphOmniDashboard() {
 
           {settlements.length === 0 ? (
             <div style={{ fontSize: '13px', color: '#6b7280' }}>
-              No destination callbacks recorded yet. Enter deployed contract addresses above and send a 10-byte frame.
+              No destination callbacks recorded yet. Send a 10-byte frame to trigger autonomous settlement.
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
