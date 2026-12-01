@@ -1,58 +1,26 @@
-name: Fast Base-to-Lasna-to-Base 10B Settlement
+name: Check Lasna & Base Bridge Reserves
 
 on:
   workflow_dispatch:
 
 jobs:
-  fast-settle:
+  check-reserves:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Deploy Base Router, Funded Hub & Trigger 10B Frame
-        env:
-          PK: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+      - name: Inspect Reserves & Settlements
         run: |
           VAULT=0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7
+          BASE_HUB=0xeDb4794ebe89E7dE5be6FaF8AedF44588A6D5752
+          SEPOLIA_HUB=0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1
           SYS=0x0000000000000000000000000000000000fffFfF
+          PROXY=0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6
 
-          echo "=== 1. Deploy MorphOriginRouter on Base Sepolia (84532) ==="
-          ROUTER_OUT=$(forge create contracts/MorphOriginRouter.sol:MorphOriginRouter \
-            --rpc-url https://sepolia.base.org \
-            --private-key "$PK" \
-            --broadcast)
-          echo "$ROUTER_OUT"
-          BASE_ROUTER=$(echo "$ROUTER_OUT" | awk '/Deployed to:/ {print $3}')
-          echo "BASE_ORIGIN_ROUTER=$BASE_ROUTER"
-
-          echo "=== 2. Deploy Funded MorphReactiveHub (84532 -> 84532) on Lasna ==="
-          HUB_OUT=$(forge create contracts/MorphReactiveHub.sol:MorphReactiveHub \
-            --rpc-url https://lasna-rpc.rnk.dev/ \
-            --private-key "$PK" \
-            --value 0.1ether \
-            --broadcast \
-            --constructor-args 84532 "$BASE_ROUTER" 84532 $VAULT)
-          echo "$HUB_OUT"
-          BASE_HUB=$(echo "$HUB_OUT" | awk '/Deployed to:/ {print $3}')
-          echo "BASE_REACTIVE_HUB=$BASE_HUB"
-
-          echo "=== 3. Deposit 0.1 lREACT Reserves in System Contract ==="
-          cast send $SYS "depositTo(address)" "$BASE_HUB" \
-            --value 0.1ether \
-            --rpc-url https://lasna-rpc.rnk.dev/ \
-            --private-key "$PK"
-
-          echo "=== 4. Send 10-Byte Frame (step=7) to Base Origin Router ==="
-          cast send "$BASE_ROUTER" 0x41000700391a00000008 \
-            --rpc-url https://sepolia.base.org \
-            --private-key "$PK"
-
-          echo "Waiting 25s for Reactive Lasna -> Base CallbackProxy..."
-          sleep 25
-
-          echo "=== 5. Final Verification ==="
           echo "TOTAL_SETTLEMENTS=$(cast call $VAULT 'totalSettlements()(uint256)' --rpc-url https://sepolia.base.org)"
+          echo "Base-Hub Reserves: $(cast call $SYS 'reserves(address)(uint256)' $BASE_HUB --rpc-url https://lasna-rpc.rnk.dev/)"
+          echo "Base-Hub Debt: $(cast call $SYS 'debt(address)(uint256)' $BASE_HUB --rpc-url https://lasna-rpc.rnk.dev/)"
+          echo "Sepolia-Hub Reserves: $(cast call $SYS 'reserves(address)(uint256)' $SEPOLIA_HUB --rpc-url https://lasna-rpc.rnk.dev/)"
+          echo "Base Proxy Reserves for Vault: $(cast call $PROXY 'reserves(address)(uint256)' $VAULT --rpc-url https://sepolia.base.org)"
+          echo "Base Proxy Debt for Vault: $(cast call $PROXY 'debt(address)(uint256)' $VAULT --rpc-url https://sepolia.base.org)"
