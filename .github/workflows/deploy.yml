@@ -1,4 +1,4 @@
-name: Build & Verify M-O-R-P-H Contracts
+name: Build & Test M-O-R-P-H Protocol
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
+  test-and-verify:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -15,8 +15,7 @@ jobs:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Compile Contracts & Verify Live Deployments
+      - name: Compile & Run Security / Gas Tests
         run: |
           forge build
-          cast call 0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7 "callbackProxy()(address)" --rpc-url https://sepolia.base.org
-          cast call 0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1 "destinationVault()(address)" --rpc-url https://lasna-rpc.rnk.dev/
+          forge test -vvv
