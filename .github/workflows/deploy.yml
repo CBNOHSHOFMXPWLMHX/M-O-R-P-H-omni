@@ -1,50 +1,61 @@
-name: Clear Reactive Debt & Verify Settlement
+name: Deploy Funded Reactive Hub & Trigger 10B Frame
 
 on:
   workflow_dispatch:
 
 jobs:
-  verify:
+  deploy-and-trigger:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Cover Debt, Verify Config & Trigger 10B Frame
+      - name: Deploy Funded Hub, Deposit Reserves & Send 10B Frame
         env:
           PK: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
         run: |
-          HUB=0xc0b23ff2d36b37bd37e502ad546a61e66ec5e8d7
-          VAULT=0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7
           SYS=0x0000000000000000000000000000000000fffFfF
+          ROUTER=0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E
+          VAULT=0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7
 
-          echo "=== 1. Reactive Lasna Hub Check ==="
-          echo "Debt before: $(cast call $SYS 'debt(address)(uint256)' $HUB --rpc-url https://lasna-rpc.rnk.dev/ || echo 'n/a')"
-          echo "Reserves: $(cast call $SYS 'reserves(address)(uint256)' $HUB --rpc-url https://lasna-rpc.rnk.dev/ || echo 'n/a')"
-          echo "Hub originChainId: $(cast call $HUB 'originChainId()(uint256)' --rpc-url https://lasna-rpc.rnk.dev/)"
-          echo "Hub destChainId: $(cast call $HUB 'destinationChainId()(uint256)' --rpc-url https://lasna-rpc.rnk.dev/)"
-          echo "Hub destVault: $(cast call $HUB 'destinationVault()(address)' --rpc-url https://lasna-rpc.rnk.dev/)"
-
-          # Погашаем накопленный долг хаба в Reactive Lasna, если он блокирует react()
-          cast send $SYS "coverDebt(address)" $HUB \
+          echo "=== 1. Deploy Funded MorphReactiveHub on Lasna ==="
+          DEPLOY_OUT=$(forge create contracts/MorphReactiveHub.sol:MorphReactiveHub \
             --rpc-url https://lasna-rpc.rnk.dev/ \
-            --private-key "$PK" || true
+            --private-key "$PK" \
+            --value 0.1ether \
+            --broadcast \
+            --constructor-args 11155111 $ROUTER 84532 $VAULT)
+          echo "$DEPLOY_OUT"
 
-          echo "=== 2. Base Sepolia Vault Check ==="
-          echo "Vault callbackProxy: $(cast call $VAULT 'callbackProxy()(address)' --rpc-url https://sepolia.base.org)"
-          echo "Vault authorizedRvmId: $(cast call $VAULT 'authorizedRvmId()(address)' --rpc-url https://sepolia.base.org)"
+          NEW_HUB=$(echo "$DEPLOY_OUT" | grep -i "Deployed to:" | grep -oE '0x[a-fA-F0-9]{40}')
+          echo "NEW_MORPH_REACTIVE_HUB=$NEW_HUB"
 
-          echo "=== 3. Send 10-Byte Frame (step=4) on Sepolia ==="
-          cast send 0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E 0x41000400391a00000008 \
+          echo "=== 2. Deposit Gas Reserves in System Contract ==="
+          cast send $SYS "depositTo(address)" "$NEW_HUB" \
+            --value 0.1ether \
+            --rpc-url https://lasna-rpc.rnk.dev/ \
+            --private-key "$PK"
+
+          echo "Hub Reserves: $(cast call $SYS 'reserves(address)(uint256)' $NEW_HUB --rpc-url https://lasna-rpc.rnk.dev/)"
+
+          echo "=== 3. Send 10-Byte Frame (step=5) on Ethereum Sepolia ==="
+          cast send $ROUTER 0x41000500391a00000008 \
             --rpc-url https://ethereum-sepolia-rpc.publicnode.com \
             --private-key "$PK"
 
-          echo "Waiting 35s for Reactive Network cross-chain execution..."
-          sleep 35
+          echo "Waiting 40s for Reactive Network cross-chain settlement..."
+          sleep 40
 
-          echo "=== 4. Result ==="
+          echo "=== 4. Cross-Chain Verification ==="
           echo "TOTAL_SETTLEMENTS=$(cast call $VAULT 'totalSettlements()(uint256)' --rpc-url https://sepolia.base.org)"
+
+          LASNA_CUR=$(cast block-number --rpc-url https://lasna-rpc.rnk.dev/)
           echo "Lasna Hub Logs:"
-          cast logs --address $HUB --from-block latest-50 --rpc-url https://lasna-rpc.rnk.dev/ || true
+          cast logs --address "$NEW_HUB" --from-block $((LASNA_CUR - 200)) --rpc-url https://lasna-rpc.rnk.dev/ || true
+
+          BASE_CUR=$(cast block-number --rpc-url https://sepolia.base.org)
           echo "Base Vault Logs:"
-          cast logs --address $VAULT --from-block latest-50 --rpc-url https://sepolia.base.org || true
+          cast logs --address "$VAULT" --from-block $((BASE_CUR - 200)) --rpc-url https://sepolia.base.org || true
