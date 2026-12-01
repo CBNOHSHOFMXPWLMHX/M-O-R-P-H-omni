@@ -1,49 +1,58 @@
-name: Inspect CallbackProxy & Lasna Execution
+name: Fast Base-to-Lasna-to-Base 10B Settlement
 
 on:
   workflow_dispatch:
 
 jobs:
-  inspect:
+  fast-settle:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Check Lasna react() & Base CallbackProxy Logs
+      - name: Deploy Base Router, Funded Hub & Trigger 10B Frame
+        env:
+          PK: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
         run: |
-          HUB=0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1
           VAULT=0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7
-          ROUTER=0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E
-          PROXY=0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6
-          RVM=0x866F778D2e488c966A63eBe4A40B86ebf65D9EE4
-          TOPIC0=0x4d4f5250485f5041434b45545f56310000000000000000000000000000000001
-          TOPIC1=0x000000000000000000000000866F778D2e488c966A63eBe4A40B86ebf65D9EE4
+          SYS=0x0000000000000000000000000000000000fffFfF
 
-          echo "=== 1. Simulate react() on Lasna Hub ==="
-          cast call $HUB "react((uint256,address,uint256,uint256,uint256,uint256,bytes,uint256,uint256,uint256,uint256,uint256))" \
-            "(11155111,$ROUTER,$TOPIC0,$TOPIC1,0,0,0x41000600391a00000008,12251129,2,0,0,0)" \
-            --rpc-url https://lasna-rpc.rnk.dev/
-          echo "Lasna react() simulation OK!"
+          echo "=== 1. Deploy MorphOriginRouter on Base Sepolia (84532) ==="
+          ROUTER_OUT=$(forge create contracts/MorphOriginRouter.sol:MorphOriginRouter \
+            --rpc-url https://sepolia.base.org \
+            --private-key "$PK" \
+            --broadcast)
+          echo "$ROUTER_OUT"
+          BASE_ROUTER=$(echo "$ROUTER_OUT" | awk '/Deployed to:/ {print $3}')
+          echo "BASE_ORIGIN_ROUTER=$BASE_ROUTER"
 
-          echo "=== 2. Check Base CallbackProxy Logs (last 190 blocks) ==="
-          BASE_CUR=$(cast block-number --rpc-url https://sepolia.base.org)
-          echo "Base current block: $BASE_CUR"
-          cast logs --address $PROXY \
-            --from-block $((BASE_CUR - 190)) \
-            --to-block $BASE_CUR \
-            --rpc-url https://sepolia.base.org | grep -i -C 4 "c0b23ff2d36b37bd37e502ad546a61e66ec5e8d7" || echo "No Proxy logs for Vault in last 190 blocks"
+          echo "=== 2. Deploy Funded MorphReactiveHub (84532 -> 84532) on Lasna ==="
+          HUB_OUT=$(forge create contracts/MorphReactiveHub.sol:MorphReactiveHub \
+            --rpc-url https://lasna-rpc.rnk.dev/ \
+            --private-key "$PK" \
+            --value 0.1ether \
+            --broadcast \
+            --constructor-args 84532 "$BASE_ROUTER" 84532 $VAULT)
+          echo "$HUB_OUT"
+          BASE_HUB=$(echo "$HUB_OUT" | awk '/Deployed to:/ {print $3}')
+          echo "BASE_REACTIVE_HUB=$BASE_HUB"
 
-          echo "=== 3. Check Reactive System Contract Logs for Hub ==="
-          LASNA_CUR=$(cast block-number --rpc-url https://lasna-rpc.rnk.dev/)
-          echo "Lasna current block: $LASNA_CUR"
-          cast logs --address 0x0000000000000000000000000000000000fffFfF \
-            --from-block $((LASNA_CUR - 500)) \
-            --to-block $LASNA_CUR \
-            --rpc-url https://lasna-rpc.rnk.dev/ | grep -i -C 4 "5afce1a1dca6c0332d1e044ddbc1d6e26fd659a1" || echo "No System logs for Hub in last 500 blocks"
+          echo "=== 3. Deposit 0.1 lREACT Reserves in System Contract ==="
+          cast send $SYS "depositTo(address)" "$BASE_HUB" \
+            --value 0.1ether \
+            --rpc-url https://lasna-rpc.rnk.dev/ \
+            --private-key "$PK"
 
-          echo "=== 4. Check Reactscan API ==="
-          curl -s "https://lasna.reactscan.net/api/v1/rvm/$RVM" | head -c 500 || true
-          echo ""
-          curl -s "https://lasna.reactscan.net/api/v1/address/$HUB" | head -c 500 || true
-          echo ""
+          echo "=== 4. Send 10-Byte Frame (step=7) to Base Origin Router ==="
+          cast send "$BASE_ROUTER" 0x41000700391a00000008 \
+            --rpc-url https://sepolia.base.org \
+            --private-key "$PK"
+
+          echo "Waiting 25s for Reactive Lasna -> Base CallbackProxy..."
+          sleep 25
+
+          echo "=== 5. Final Verification ==="
+          echo "TOTAL_SETTLEMENTS=$(cast call $VAULT 'totalSettlements()(uint256)' --rpc-url https://sepolia.base.org)"
