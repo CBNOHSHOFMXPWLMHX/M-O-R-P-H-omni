@@ -1,39 +1,49 @@
-name: Verify Subscription & Check Settlement
+name: Inspect CallbackProxy & Lasna Execution
 
 on:
   workflow_dispatch:
 
 jobs:
-  verify-all:
+  inspect:
     runs-on: ubuntu-latest
     steps:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Check Receipt, Logs & Trigger Frame
-        env:
-          PK: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+      - name: Check Lasna react() & Base CallbackProxy Logs
         run: |
           HUB=0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1
           VAULT=0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7
           ROUTER=0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E
-          SYS=0x0000000000000000000000000000000000fffFfF
+          PROXY=0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6
+          RVM=0x866F778D2e488c966A63eBe4A40B86ebf65D9EE4
+          TOPIC0=0x4d4f5250485f5041434b45545f56310000000000000000000000000000000001
+          TOPIC1=0x000000000000000000000000866F778D2e488c966A63eBe4A40B86ebf65D9EE4
 
-          echo "=== 1. Current Settlements on Base Sepolia ==="
-          echo "TOTAL_SETTLEMENTS_NOW=$(cast call $VAULT 'totalSettlements()(uint256)' --rpc-url https://sepolia.base.org)"
+          echo "=== 1. Simulate react() on Lasna Hub ==="
+          cast call $HUB "react((uint256,address,uint256,uint256,uint256,uint256,bytes,uint256,uint256,uint256,uint256,uint256))" \
+            "(11155111,$ROUTER,$TOPIC0,$TOPIC1,0,0,0x41000600391a00000008,12251129,2,0,0,0)" \
+            --rpc-url https://lasna-rpc.rnk.dev/
+          echo "Lasna react() simulation OK!"
 
-          echo "=== 2. Hub Deploy Receipt & Subscription Log ==="
-          cast receipt 0xf27c623b8760f3983a012cce9f892b8a60da01bce7c626e771d53aba32c787de --rpc-url https://lasna-rpc.rnk.dev/
-
-          echo "=== 3. Send Fresh 10B Frame (step=6) on Sepolia ==="
-          cast send $ROUTER 0x41000600391a00000008 \
-            --rpc-url https://ethereum-sepolia-rpc.publicnode.com \
-            --private-key "$PK"
-
-          echo "Waiting 45s..."
-          sleep 45
-
-          echo "=== 4. Final Check ==="
-          echo "TOTAL_SETTLEMENTS_AFTER=$(cast call $VAULT 'totalSettlements()(uint256)' --rpc-url https://sepolia.base.org)"
+          echo "=== 2. Check Base CallbackProxy Logs (last 190 blocks) ==="
           BASE_CUR=$(cast block-number --rpc-url https://sepolia.base.org)
-          cast logs --address $VAULT --from-block $((BASE_CUR - 500)) --rpc-url https://sepolia.base.org || true
+          echo "Base current block: $BASE_CUR"
+          cast logs --address $PROXY \
+            --from-block $((BASE_CUR - 190)) \
+            --to-block $BASE_CUR \
+            --rpc-url https://sepolia.base.org | grep -i -C 4 "c0b23ff2d36b37bd37e502ad546a61e66ec5e8d7" || echo "No Proxy logs for Vault in last 190 blocks"
+
+          echo "=== 3. Check Reactive System Contract Logs for Hub ==="
+          LASNA_CUR=$(cast block-number --rpc-url https://lasna-rpc.rnk.dev/)
+          echo "Lasna current block: $LASNA_CUR"
+          cast logs --address 0x0000000000000000000000000000000000fffFfF \
+            --from-block $((LASNA_CUR - 500)) \
+            --to-block $LASNA_CUR \
+            --rpc-url https://lasna-rpc.rnk.dev/ | grep -i -C 4 "5afce1a1dca6c0332d1e044ddbc1d6e26fd659a1" || echo "No System logs for Hub in last 500 blocks"
+
+          echo "=== 4. Check Reactscan API ==="
+          curl -s "https://lasna.reactscan.net/api/v1/rvm/$RVM" | head -c 500 || true
+          echo ""
+          curl -s "https://lasna.reactscan.net/api/v1/address/$HUB" | head -c 500 || true
+          echo ""
