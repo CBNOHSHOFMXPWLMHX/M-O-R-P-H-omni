@@ -1,0 +1,32 @@
+Business Source License 1.1
+
+Licensor: M-O-R-P-H-lab
+Licensed Work: M-O-R-P-H-omni (MIP-001 10-Byte Omnichain Transport Protocol & Reference Smart Contracts)
+Copyright (c) 2026 M-O-R-P-H-lab. All Rights Reserved.
+
+Additional Use Grant:
+Permission is hereby granted to copy, modify, compile, deploy on public testnets,
+and execute the Licensed Work solely for non-commercial evaluation, security auditing,
+academic research, and DoraHacks / Reactive Network hackathon judging.
+
+Prohibited Commercial Use:
+Deployment or operation of the Licensed Work (or any derivative implementing the
+MIP-001 raw 10-byte ABI-bypass wire framing) in a commercial production environment,
+for-profit cross-chain bridge, or competing routing service is strictly prohibited
+prior to the Change Date without a separate commercial license from the Licensor.
+
+Change Date: 2030-12-01
+Change License: MIT License
+
+Terms and Conditions:
+1. The Licensor hereby grants you the right to copy, modify, create derivative works,
+   redistribute, and make non-production use of the Licensed Work in accordance with
+   the Additional Use Grant above, until the Change Date.
+2. Effective on the Change Date, the Licensor hereby grants you a license to the
+   Licensed Work under the Change License listed above.
+3. You must retain this License notice and copyright attribution in all copies or
+   substantial portions of the Licensed Work.
+4. THE LICENSED WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+   FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE LICENSOR BE
+   LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE LICENSED WORK.
