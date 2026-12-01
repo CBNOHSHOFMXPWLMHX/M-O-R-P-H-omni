@@ -1,0 +1,56 @@
+name: Deploy Omnichain Contracts
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Build contracts
+        run: forge build
+
+      - name: Deploy all 3 contracts across Sepolia, Base Sepolia & Reactive Lasna
+        env:
+          PK: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
+        run: |
+          DEPLOYER=$(cast wallet address --private-key "$PK")
+          echo "Deployer / RVM ID: $DEPLOYER"
+
+          echo "--- 1. Deploying MorphOriginRouter on Ethereum Sepolia ---"
+          OUT_ORIGIN=$(forge create contracts/MorphOriginRouter.sol:MorphOriginRouter \
+            --rpc-url https://ethereum-sepolia-rpc.publicnode.com \
+            --private-key "$PK" \
+            --broadcast 2>&1)
+          echo "$OUT_ORIGIN"
+          ORIGIN_ADDR=$(echo "$OUT_ORIGIN" | grep "Deployed to:" | awk '{print $3}' | tr -d '\r')
+
+          echo "--- 2. Deploying MorphDestinationVault on Base Sepolia ---"
+          OUT_DEST=$(forge create contracts/MorphDestinationVault.sol:MorphDestinationVault \
+            --rpc-url https://base-sepolia-rpc.publicnode.com \
+            --private-key "$PK" \
+            --broadcast \
+            --constructor-args 0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6 "$DEPLOYER" 2>&1)
+          echo "$OUT_DEST"
+          DEST_ADDR=$(echo "$OUT_DEST" | grep "Deployed to:" | awk '{print $3}' | tr -d '\r')
+
+          echo "--- 3. Deploying MorphReactiveHub on Reactive Lasna ---"
+          OUT_HUB=$(forge create contracts/MorphReactiveHub.sol:MorphReactiveHub \
+            --rpc-url https://lasna-rpc.rnk.dev/ \
+            --private-key "$PK" \
+            --value 0.1ether \
+            --broadcast \
+            --constructor-args 11155111 "$ORIGIN_ADDR" 84532 "$DEST_ADDR" 2>&1)
+          echo "$OUT_HUB"
+          HUB_ADDR=$(echo "$OUT_HUB" | grep "Deployed to:" | awk '{print $3}' | tr -d '\r')
+
+          echo "### Deployed Contract Addresses" >> $GITHUB_STEP_SUMMARY
+          echo "- **MorphOriginRouter (Sepolia):** \`$ORIGIN_ADDR\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **MorphDestinationVault (Base Sepolia):** \`$DEST_ADDR\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **MorphReactiveHub (Reactive Lasna):** \`$HUB_ADDR\`" >> $GITHUB_STEP_SUMMARY
