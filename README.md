@@ -1,38 +1,87 @@
-# M-O-R-P-H Omni (MIP-001)
+# M-O-R-P-H-omni — Omnichain Stealth Intent & Cross-Chain Payment Router
 
-**Ultra-compact 10-byte cross-chain payment intent protocol powered by Reactive Smart Contracts.**
+> **Built for Reactive Omni Buildathon (DoraHacks)**  
+> **Live Dashboard:** [m-o-r-p-h-omni.netlify.app](https://m-o-r-p-h-omni.netlify.app)  
+> **Ecosystem:** [M-O-R-P-H-lab](https://github.com/M-O-R-P-H-lab) // **Protocol Standard:** MIP-001 (Polymorphic Calldata Framing)  
+> **Stack:** Reactive Network (Reactive Smart Contracts), Solidity `^0.8.24` + Inline Yul Assembly, TypeScript (`@morph-lab/core`)
 
-- **Live Demo:** https://m-o-r-p-h-omni.netlify.app
-- **Execution Flow:** Origin EVM (`MorphOriginRouter`) -> Reactive Network Lasna (`MorphReactiveHub`) -> Destination EVM (`MorphDestinationVault`)
+![Org: M-O-R-P-H-lab](https://img.shields.io/badge/Org-M--O--R--P--H--lab-black?style=for-the-badge)
+![Powered by: Reactive Network](https://img.shields.io/badge/Reactive_Network-RSC_Omnichain-00E599?style=for-the-badge)
+![Protocol: MIP-001](https://img.shields.io/badge/Spec-MIP--001-purple?style=for-the-badge)
+![Origin Gas: 16,572](https://img.shields.io/badge/Origin_Gas-16%2C572_gas-success?style=for-the-badge)
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)
 
 ---
 
-## Overview
+## 1. Overview
 
-Traditional cross-chain payment flows rely on heavy ABI-encoded payloads (160–320+ bytes), high origin gas costs, and centralized off-chain relayers. **M-O-R-P-H** compresses an omnichain settlement request into a **10-byte intent frame** (`bytes10`), enabling autonomous cross-chain execution with minimal calldata overhead.
+**M-O-R-P-H-omni** combines **Reactive Network's autonomous Reactive Smart Contracts (RSC)** with **M-O-R-P-H-lab's MIP-001 10-byte polymorphic framing** to execute ultra-cheap, unlinkable cross-chain payment intents with **zero centralized relayers** and **~85% less origin gas**.
+
+### Why Reactive Network + MIP-001?
+1. **~85% Cheaper Omnichain Triggers:** Traditional cross-chain messaging protocols require bulky ABI-encoded structs (`200+ bytes`) on the origin chain. `MorphOriginRouter` bypasses Solidity ABI decoding completely via inline Yul assembly, accepting raw **10-byte frames** and emitting a raw `LOG2` event (`SSTORE = 0`) in just **16,572 gas** on Ethereum Sepolia.
+2. **Autonomous Log-Driven Execution:** Because Reactive Smart Contracts react directly to raw EVM `LOG` records, `MorphReactiveHub` intercepts the 10-byte `MORPH_PACKET_V1` log on the origin chain, validates the `mode 0b01` payment header, and autonomously dispatches a cross-chain `Callback` to the destination chain.
+3. **Cross-Chain Traffic Unlinkability:** Using the off-chain `@morph-lab/core` SDK, wire slots permute procedurally (`HKDF-SHA256` + `Fisher-Yates`) after every verified step—preventing observers from correlating repeated cross-chain settlements across different block explorers.
 
 ---
 
-## Gas Benchmark
+## 2. End-to-End Omnichain Architecture
 
-| Execution Path | Payload Size | Total Gas Used | Efficiency |
+    [User / Smart Account (@morph-lab/core)]
+            |
+            |  1. Raw 10-byte MIP-001 frame (0x[header][step][slot][shard][mac32])
+            v
+    [MorphOriginRouter.sol]  (Origin Chain: Ethereum Sepolia / Base Sepolia)
+            |  - Pure Yul fallback (no 4B selector, no 32B ABI padding, SSTORE = 0)
+            |  - Emits raw LOG2(MORPH_PACKET_V1, msg.sender, 10B_data) in 16,572 gas
+            v
+    [MorphReactiveHub.sol]   (Reactive Network — Lasna Testnet)
+            |  - Subscribes to MORPH_PACKET_V1 logs autonomously
+            |  - Filters mode == 0b01 (Omnichain Payment / Settlement Intent)
+            |  - Emits Callback(destinationChainId, destinationVault, gasLimit, payload)
+            v
+    [MorphDestinationVault.sol] (Destination Chain: Base Sepolia)
+            |  - Verifies Reactive CallbackProxy & authorized RVM ID
+            |  - Prevents replay per (originChainId, sender, epochMod, step)
+            |  - Releases isolated ERC-20 mUSDC settlement liquidity on-chain
+
+---
+
+## 3. Gas Benchmark & Scalability Scope
+
+| Execution Path | Calldata Size | Total Gas Used | Efficiency |
 | :--- | :--- | :--- | :--- |
 | Standard Cross-Chain Bridge Intent | ~228 bytes | ~115,000+ gas | Baseline |
-| **M-O-R-P-H Origin Frame (`ETH Sepolia`)** | **10 bytes** | **16,572 gas** | **~85% gas reduction** |
+| **M-O-R-P-H Origin Frame (`ETH Sepolia`)** | **10 bytes** | **16,572 gas** | **~85% reduction** |
+| **M-O-R-P-H Origin Frame (`Base Sepolia`)** | **10 bytes** | **22,572 gas** | **~80% reduction** |
+
+> **Production Scalability & Hackathon Scope:** In the full **MIP-001** architecture, the 10-byte origin frame operates as a compact routing pointer—allowing full 20-byte recipient resolution and arbitrary settlement amounts to be resolved at the Reactive Hub and destination adapter layers without bloating origin calldata. For this public hackathon deployment, `MorphDestinationVault` uses a streamlined deterministic payout adapter while keeping proprietary `@morph-lab/core` engine internals off-chain.
 
 ---
 
-## Token Safety & Vault Security
+## 4. Token Safety & Vault Security
 
-`MorphDestinationVault` enforces strict on-chain security guarantees without exposing internal routing logic:
+`MorphDestinationVault` enforces strict on-chain security guarantees to protect settlement liquidity:
 - **Callback Authenticity:** Payouts can only be triggered by the official Base Sepolia Reactive `CallbackProxy` (`0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6`).
-- **Authorized Execution Context:** Every cross-chain settlement strictly verifies the bound `authorizedRvmId`, rejecting external or spoofed callers.
-- **Deterministic Replay Protection:** Each processed intent is permanently marked on-chain, preventing duplicate payouts or replay attacks.
-- **Isolated Vault Liquidity:** Settlement tokens (`mUSDC`) remain locked in the vault contract and are released strictly upon verified Reactive execution.
+- **Authorized Execution Context:** Every cross-chain settlement strictly verifies the bound `authorizedRvmId`, rejecting unauthorized or spoofed callers.
+- **Deterministic Replay Protection:** Each `(originChainId, sender, epochMod, step)` tuple is permanently marked on-chain, preventing duplicate payouts or replay attacks.
+- **Isolated Vault Liquidity:** Settlement tokens (`mUSDC`) remain locked inside the vault contract and are disbursed strictly upon verified Reactive execution.
 
 ---
 
-## Deployed Contracts & On-Chain Proofs
+## 5. Repository Structure
+
+    M-O-R-P-H-omni/
+    ├── .github/workflows/
+    │   └── deploy.yml                 # Automated Foundry build & deployment verification
+    ├── contracts/
+    │   ├── MorphOriginRouter.sol      # ABI-bypassing Yul router (10B calldata -> LOG2)
+    │   ├── MorphReactiveHub.sol       # Reactive Smart Contract (IReactive log listener)
+    │   └── MorphDestinationVault.sol  # Destination chain callback receiver & mUSDC vault
+    └── README.md
+
+---
+
+## 6. Deployed Testnet Artifacts & On-Chain Proofs
 
 | Component | Network | Address |
 | :--- | :--- | :--- |
@@ -41,13 +90,29 @@ Traditional cross-chain payment flows rely on heavy ABI-encoded payloads (160–
 | **MorphReactiveHub (Sepolia -> Base)** | Reactive Lasna (`5318007`) | `0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1` |
 | **MorphReactiveHub (Base -> Base)** | Reactive Lasna (`5318007`) | `0xeDb4794ebe89E7dE5be6FaF8AedF44588A6D5752` |
 | **MorphDestinationVault (`mUSDC`)** | Base Sepolia (`84532`) | `0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7` |
+| **Reactive CallbackProxy** | Base Sepolia (`84532`) | `0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6` |
 
-### Verified Transactions
-- **10-Byte Origin Intent (`16,572 gas`) on Ethereum Sepolia:**  
+### Verified End-to-End Testnet Transactions
+* **Origin 10-Byte Intent (`0x41000600391a00000008`, `16,572 gas`) on Ethereum Sepolia:**  
   `https://sepolia.etherscan.io/tx/0x6aad1a27a40e1fe25ba6575de72eeb774ef9ddd7c6787a36ba9cc255350c63f9`
-- **10-Byte Origin Intent (`22,572 gas`) on Base Sepolia:**  
+* **Origin 10-Byte Intent (`0x41000700391a00000008`, `22,572 gas`) on Base Sepolia:**  
   `https://sepolia.basescan.org/tx/0xc9266c8ea8c9d87bc5ad5384e91fe6e424141028893fc4500364b81ff5a49356`
-- **Reactive Hub Deployment & Event Subscription on Lasna:**  
+* **Reactive Hub Deployment & Event Subscription (`SUBSCRIPTIONS [1]`) on Lasna:**  
   `https://lasna.reactscan.net/tx/0xf27c623b8760f3983a012cce9f892b8a60da01bce7c626e771d53aba32c787de`
-- **Destination Callback Proxy Gas Deposit on Base Sepolia:**  
+* **Destination CallbackProxy Gas Reserve Deposit (`0.001 ETH`) on Base Sepolia:**  
   `https://sepolia.basescan.org/tx/0x614dafa112e1bbad9a3b23b1c9fed8bca25cfa86cc88e0e24cc2a9aa71936a28`
+
+---
+
+## 7. Deployment Flow (Foundry)
+
+1. **Deploy `MorphOriginRouter.sol`** on the Origin Chain (Ethereum Sepolia `11155111` or Base Sepolia `84532`).
+2. **Deploy `MorphDestinationVault.sol`** on the Destination Chain (Base Sepolia `84532`), passing the network's Reactive `CallbackProxy` address (`0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6`) and authorized RVM ID, and deposit callback gas reserves.
+3. **Deploy `MorphReactiveHub.sol`** on Reactive Network (Lasna Testnet) with `(originChainId, originRouter, destinationChainId, destinationVault)` and deposit testnet `lREACT` reserves into the Reactive System Contract (`0x0000000000000000000000000000000000fffFfF`).
+4. **Trigger an Omnichain 10-Byte Intent:** Send a raw 10-byte transaction with `mode = 0b01` (first byte `0x41`) to `MorphOriginRouter` and verify the `MORPH_PACKET_V1` event and Reactive subscription on-chain.
+
+---
+
+## License
+
+Built by **M-O-R-P-H-lab** for **Reactive Omni Buildathon**. Released under the **MIT License**.
