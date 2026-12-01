@@ -1,68 +1,19 @@
-name: Deploy Omnichain Contracts
+name: Trigger 10-Byte Omnichain Frame
 
 on:
   workflow_dispatch:
 
 jobs:
-  deploy:
+  send-10-bytes:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
-      - name: Build contracts
-        run: forge build
-
-      - name: Deploy Destination Vault & Reactive Hub
+      - name: Send Raw 10-Byte Intent on Ethereum Sepolia
         env:
           PK: ${{ secrets.DEPLOYER_PRIVATE_KEY }}
         run: |
-          set +e
-          DEPLOYER=$(cast wallet address --private-key "$PK")
-          ORIGIN_ADDR="0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E"
-          echo "Deployer / RVM ID: $DEPLOYER"
-          echo "Using deployed MorphOriginRouter: $ORIGIN_ADDR"
-
-          echo "--- Checking Balances ---"
-          echo -n "Base Sepolia ETH: "
-          cast balance "$DEPLOYER" --ether --rpc-url https://sepolia.base.org
-          echo -n "Reactive Lasna REACT: "
-          cast balance "$DEPLOYER" --ether --rpc-url https://lasna-rpc.rnk.dev/
-
-          echo "--- 2. Deploying MorphDestinationVault on Base Sepolia ---"
-          OUT_DEST=$(forge create contracts/MorphDestinationVault.sol:MorphDestinationVault \
-            --rpc-url https://sepolia.base.org \
-            --private-key "$PK" \
-            --broadcast \
-            --constructor-args 0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6 "$DEPLOYER" 2>&1)
-          STATUS_DEST=$?
-          echo "$OUT_DEST"
-          if [ $STATUS_DEST -ne 0 ]; then
-            echo "ERROR: Base Sepolia deploy failed!"
-            exit 1
-          fi
-          DEST_ADDR=$(echo "$OUT_DEST" | grep "Deployed to:" | awk '{print $3}' | tr -d '\r')
-
-          echo "--- 3. Deploying MorphReactiveHub on Reactive Lasna ---"
-          OUT_HUB=$(forge create contracts/MorphReactiveHub.sol:MorphReactiveHub \
-            --rpc-url https://lasna-rpc.rnk.dev/ \
-            --private-key "$PK" \
-            --value 0.1ether \
-            --broadcast \
-            --constructor-args 11155111 "$ORIGIN_ADDR" 84532 "$DEST_ADDR" 2>&1)
-          STATUS_HUB=$?
-          echo "$OUT_HUB"
-          if [ $STATUS_HUB -ne 0 ]; then
-            echo "ERROR: Reactive Lasna deploy failed!"
-            exit 1
-          fi
-          HUB_ADDR=$(echo "$OUT_HUB" | grep "Deployed to:" | awk '{print $3}' | tr -d '\r')
-
-          echo "### Deployed Contract Addresses" >> $GITHUB_STEP_SUMMARY
-          echo "- **MorphOriginRouter (Sepolia):** \`$ORIGIN_ADDR\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **MorphDestinationVault (Base Sepolia):** \`$DEST_ADDR\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **MorphReactiveHub (Reactive Lasna):** \`$HUB_ADDR\`" >> $GITHUB_STEP_SUMMARY
-
+          cast send 0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E 0x41000100391a00000008 \
+            --rpc-url https://ethereum-sepolia-rpc.publicnode.com \
+            --private-key "$PK"
