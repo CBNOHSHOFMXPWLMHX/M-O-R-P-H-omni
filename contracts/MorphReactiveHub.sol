@@ -46,14 +46,11 @@ interface IReactive {
  *         cross-chain settlement callbacks on the destination chain.
  */
 contract MorphReactiveHub is IReactive {
-    /// @dev Reactive Network system subscription contract
     address private constant SERVICE_ADDR = 0x0000000000000000000000000000000000fffFfF;
 
-    /// @dev Wildcard topic filter for Reactive subscriptions
     uint256 private constant REACTIVE_IGNORE =
         0xa65f96fc951c35ead38878e0f0b7a3c544b6e5dc3b6f122b9ae3f11253d96b6a;
 
-    /// @dev Topic0: MORPH_PACKET_V1
     uint256 public constant MORPH_PACKET_TOPIC =
         0x4d4f5250485f5041434b45545f56310000000000000000000000000000000001;
 
@@ -83,7 +80,6 @@ contract MorphReactiveHub is IReactive {
         destinationChainId = _destinationChainId;
         destinationVault = _destinationVault;
 
-        // Subscribe on Reactive Network (skipped inside private ReactVM instance)
         uint256 codeSize;
         assembly {
             codeSize := extcodesize(0x0000000000000000000000000000000000fffFfF)
@@ -102,7 +98,6 @@ contract MorphReactiveHub is IReactive {
 
     /**
      * @notice Invoked automatically by ReactVM when MorphOriginRouter emits MORPH_PACKET_V1.
-     *         Parses the 10-byte wire frame and dispatches a cross-chain Callback for mode 0b01.
      */
     function react(LogRecord calldata log) external override {
         if (log.chain_id != originChainId) return;
@@ -110,25 +105,26 @@ contract MorphReactiveHub is IReactive {
         if (log.topic_0 != MORPH_PACKET_TOPIC) return;
         if (log.data.length != 10) return;
 
-        uint8 header = uint8(log.data[0]);
+        bytes calldata frameData = log.data;
+
+        uint8 header = uint8(frameData[0]);
         uint8 mode = (header >> 6) & 0x03;
 
         // Only route mode 0b01 (Omnichain / Atomic Payment Intent) across chains
         if (mode != 1) return;
 
         uint8 epochMod = header & 0x3F;
-        uint16 step = (uint16(uint8(log.data[1])) << 8) | uint16(uint8(log.data[2]));
-        uint8 morphSlot = uint8(log.data[3]);
+        uint16 step = (uint16(uint8(frameData[1])) << 8) | uint16(uint8(frameData[2]));
+        uint8 morphSlot = uint8(frameData[3]);
         address sender = address(uint160(log.topic_1));
 
         bytes10 rawFrame;
         assembly {
-            rawFrame := calldataload(log.data.offset)
+            rawFrame := calldataload(frameData.offset)
         }
 
         emit OmnichainFrameRouted(originChainId, sender, epochMod, step, morphSlot);
 
-        // First address arg (address(0)) is automatically overwritten with RVM ID by Reactive Network
         bytes memory payload = abi.encodeWithSignature(
             "onMorphCallback(address,uint256,address,uint8,uint16,uint8,bytes10)",
             address(0),
@@ -145,3 +141,4 @@ contract MorphReactiveHub is IReactive {
 
     receive() external payable {}
 }
+
