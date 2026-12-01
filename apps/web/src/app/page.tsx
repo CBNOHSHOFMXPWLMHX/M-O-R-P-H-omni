@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createPublicClient,
   formatUnits,
+  getAddress,
   http,
   isAddress,
   parseAbi,
@@ -11,7 +12,10 @@ import {
   type Hex,
 } from 'viem';
 
-const DEFAULT_ORIGIN_ROUTER = '0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E';
+const ORIGIN_ROUTERS: Partial<Record<number, Address>> = {
+  11155111: '0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E',
+  84532: '0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1',
+};
 const DEFAULT_DEST_VAULT = '0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7';
 
 function parseAddress(value: string): Address | undefined {
@@ -56,7 +60,7 @@ export default function MorphOmniDashboard() {
     Number(process.env.NEXT_PUBLIC_ORIGIN_CHAIN_ID || 11155111)
   );
   const [originRouter, setOriginRouter] = useState<string>(
-    process.env.NEXT_PUBLIC_ORIGIN_ROUTER?.trim() || DEFAULT_ORIGIN_ROUTER
+    ORIGIN_ROUTERS[originChainId] || process.env.NEXT_PUBLIC_ORIGIN_ROUTER?.trim() || ''
   );
   const [destRpcUrl, setDestRpcUrl] = useState<string>(
     process.env.NEXT_PUBLIC_DEST_RPC_URL || 'https://sepolia.base.org'
@@ -70,9 +74,11 @@ export default function MorphOmniDashboard() {
 
   const [isSending, setIsSending] = useState<boolean>(false);
   const [lastOriginTx, setLastOriginTx] = useState<string>('');
-  const [statusMsg, setStatusMsg] = useState<{ type: 'info' | 'ok' | 'err'; text: string } | null>(
-    null
-  );
+  const [statusMsg, setStatusMsg] = useState<{
+    type: 'info' | 'ok' | 'err';
+    text: string;
+    payload?: string;
+  } | null>(null);
 
   const [mUsdcBalance, setMUsdcBalance] = useState<string>('0.00');
   const [totalCount, setTotalCount] = useState<number>(0);
@@ -145,67 +151,67 @@ export default function MorphOmniDashboard() {
     };
   }, []);
 
-  const switchToOriginChain = async () => {
-    if (!window.ethereum) return;
-    try {
-      await window.ethereum.request({
-        method: 'wallet_switchEthereumChain',
-        params: [{ chainId: '0x' + originChainId.toString(16) }],
-      });
-    } catch (err: any) {
-      setStatusMsg({ type: 'err', text: err?.message || 'Failed to switch network.' });
-    }
-  };
-
   const sendTenByteIntent = async () => {
-    if (typeof window === 'undefined' || !window.ethereum) {
-      setStatusMsg({ type: 'err', text: 'MetaMask provider not found.' });
-      return;
-    }
-
-    const cleanRouter = parseAddress(originRouter);
-    if (!cleanRouter) {
-      setStatusMsg({ type: 'err', text: 'Enter a valid MorphOriginRouter address first.' });
-      return;
-    }
+    let from: unknown = null;
+    let to = originRouter;
+    const data = wireFrame.fullHex;
+    const formatPayload = () => JSON.stringify({ from, to, data }, null, 2);
 
     setIsSending(true);
-    setStatusMsg({
-      type: 'info',
-      text: 'Confirm raw 10-byte transaction in MetaMask (0 ETH, no ABI padding)...',
-    });
+    setStatusMsg({ type: 'info', text: 'Checking the wallet and origin transaction...' });
 
     try {
-      const freshAccounts: string[] = await window.ethereum.request({
-        method: 'eth_requestAccounts',
-      });
-      const activeAccount = parseAddress((freshAccounts[0] || account).toLowerCase());
-      if (!activeAccount) {
-        throw new Error('Could not read active wallet address from MetaMask.');
+      const provider = window.ethereum;
+      if (!provider) throw new Error('MetaMask provider not found.');
+
+      const freshAccounts: unknown = await provider.request({ method: 'eth_requestAccounts' });
+      from = Array.isArray(freshAccounts) ? freshAccounts[0] ?? null : null;
+      if (typeof from !== 'string' || !isAddress(from, { strict: false })) {
+        setAccount('');
+        throw new Error('Invalid from: MetaMask did not return a valid wallet address.');
       }
+      const activeAccount = getAddress(from);
+      from = activeAccount;
       setAccount(activeAccount);
 
-      const chainHex: string = await window.ethereum.request({
-        method: 'eth_chainId',
-      });
+      const router = parseAddress(to);
+      if (!router) throw new Error('Invalid to: enter a valid MorphOriginRouter address.');
+      const routerAddress = getAddress(router);
+      const expectedRouter = ORIGIN_ROUTERS[originChainId];
+      if (expectedRouter && routerAddress !== expectedRouter) {
+        throw new Error(`Invalid to: origin chain ${originChainId} requires ${expectedRouter}.`);
+      }
+      to = routerAddress;
+
+      if (data.length !== 22 || !/^0x[0-9a-fA-F]{20}$/.test(data)) {
+        throw new Error('Invalid data: expected a 0x-prefixed, 10-byte hex string.');
+      }
+      const transaction = { from: activeAccount, to: routerAddress, data };
+
+      const chainHex: string = await provider.request({ method: 'eth_chainId' });
       const currentChain = parseInt(chainHex, 16);
       setWalletChainId(currentChain);
 
       if (currentChain !== originChainId) {
-        setIsSending(false);
-        await switchToOriginChain();
+        await provider.request({
+          method: 'wallet_switchEthereumChain',
+          params: [{ chainId: '0x' + originChainId.toString(16) }],
+        });
+        setStatusMsg({
+          type: 'info',
+          text: 'Switched to the origin chain. Click Send again to submit the transaction.',
+          payload: formatPayload(),
+        });
         return;
       }
 
-      const txHash = (await window.ethereum.request({
+      setStatusMsg({
+        type: 'info',
+        text: 'Confirm raw 10-byte transaction in MetaMask (0 ETH, no ABI padding)...',
+      });
+      const txHash = (await provider.request({
         method: 'eth_sendTransaction',
-        params: [
-          {
-            from: activeAccount,
-            to: cleanRouter.toLowerCase(),
-            data: wireFrame.fullHex,
-          },
-        ],
+        params: [transaction],
       })) as Hex;
 
       setLastOriginTx(txHash);
@@ -218,6 +224,7 @@ export default function MorphOmniDashboard() {
       setStatusMsg({
         type: 'err',
         text: err?.message || 'Transaction failed.',
+        payload: formatPayload(),
       });
     } finally {
       setIsSending(false);
@@ -391,6 +398,11 @@ export default function MorphOmniDashboard() {
             }}
           >
             <div>{statusMsg.text}</div>
+            {statusMsg.payload && (
+              <pre style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {statusMsg.payload}
+              </pre>
+            )}
             {lastOriginTx && (
               <div style={{ marginTop: '6px' }}>
                 Origin Tx:{' '}
@@ -431,7 +443,11 @@ export default function MorphOmniDashboard() {
               <input
                 type="number"
                 value={originChainId}
-                onChange={(e) => setOriginChainId(Number(e.target.value))}
+                onChange={(e) => {
+                  const chainId = Number(e.target.value);
+                  setOriginChainId(chainId);
+                  setOriginRouter(ORIGIN_ROUTERS[chainId] ?? '');
+                }}
                 style={inputStyle}
               />
             </div>
