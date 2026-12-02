@@ -15,7 +15,13 @@ jobs:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
 
+      - name: Install forge-std if missing
+        run: |
+          if [ ! -d "lib/forge-std" ]; then
+            forge install foundry-rs/forge-std --no-git
+          fi
+
       - name: Compile Contracts & Run Gas/Security Tests
         run: |
-          forge build --contracts contracts --test test
+          forge build --contracts contracts
           forge test --contracts contracts --test test --match-path test/MorphProtocol.t.sol --no-match-test testLiveVaultSecurityAndLiquidityOnBaseSepolia -vvv
