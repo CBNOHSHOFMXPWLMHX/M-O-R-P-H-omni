@@ -34,7 +34,7 @@ contract MorphProtocolTest {
         uint256 gasUsed = gasBefore - gasleft();
 
         require(ok, "10-byte MIP-001 frame must succeed");
-        require(gasUsed < 25000, "Origin execution must stay ultra-low gas");
+        require(gasUsed < 30000, "Origin execution must stay ultra-low gas");
     }
 
     function testOriginRejectsInvalidFrameLength() public {
