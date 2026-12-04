@@ -139,6 +139,14 @@ contract MorphReactiveHub is IReactive {
         emit Callback(destinationChainId, destinationVault, CALLBACK_GAS_LIMIT, payload);
     }
 
+function pay(uint256 amount) external {
+    require(msg.sender == SERVICE_ADDR, "Authorized sender only");
+    require(address(this).balance >= amount, "Insufficient funds");
+    if (amount > 0) {
+        (bool success, ) = payable(msg.sender).call{value: amount}("");
+        require(success, "Transfer failed");
+    }
+}
     receive() external payable {}
 }
 
