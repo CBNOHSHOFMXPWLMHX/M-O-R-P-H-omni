@@ -1,3 +1,5 @@
+9572d11da3410d2cc5f95200020af0d1832d36c95e0065b0485ae6c975224d98
+
 Task: Redeploy `MorphReactiveHub` on Reactive Lasna with the correct origin/destination chain arguments and update repository docs.
 
 Context:
