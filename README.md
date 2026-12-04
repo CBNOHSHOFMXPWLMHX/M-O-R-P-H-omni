@@ -85,22 +85,20 @@
 
 | Component | Network | Address |
 | :--- | :--- | :--- |
-| **MorphOriginRouter (Sepolia)** | Ethereum Sepolia (`11155111`) | `0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E` |
-| **MorphOriginRouter (Base)** | Base Sepolia (`84532`) | `0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1` |
-| **MorphReactiveHub (Sepolia -> Base)** | Reactive Lasna (`5318007`) | `0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1` |
-| **MorphReactiveHub (Base -> Base)** | Reactive Lasna (`5318007`) | `0xeDb4794ebe89E7dE5be6FaF8AedF44588A6D5752` |
-| **MorphDestinationVault (`mUSDC`)** | Base Sepolia (`84532`) | `0xc0B23fF2d36b37bd37E502Ad546A61E66Ec5e8d7` |
-| **Reactive CallbackProxy** | Base Sepolia (`84532`) | `0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6` |
+| **MorphOriginRouter (Sepolia)** | Ethereum Sepolia (`11155111`) | [`0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E`](https://sepolia.etherscan.io/address/0x7B9D9Bb65B71Ee98646bb1008bf1574faEA1406E) |
+| **MorphReactiveHub (Latest RSC)** | Reactive Lasna (`5318007`) | [`0xD815455E6B082003F5649Ec180FeFbe1073846c2`](https://lasna.reactscan.net/address/0xD815455E6B082003F5649Ec180FeFbe1073846c2) |
+| **MorphDestinationVault (`mUSDC`)** | Base Sepolia (`84532`) | [`0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1`](https://sepolia.basescan.org/address/0x5afCe1A1DcA6C0332D1E044ddbc1D6e26FD659a1) |
+| **Reactive CallbackProxy** | Base Sepolia (`84532`) | [`0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6`](https://sepolia.basescan.org/address/0xa6eA49Ed671B8a4dfCDd34E36b7a75Ac79B8A5a6) |
 
 ### Verified End-to-End Testnet Transactions
-* **Origin 10-Byte Intent (`0x41000600391a00000008`, `16,572 gas`) on Ethereum Sepolia:**  
-  `https://sepolia.etherscan.io/tx/0x6aad1a27a40e1fe25ba6575de72eeb774ef9ddd7c6787a36ba9cc255350c63f9`
-* **Origin 10-Byte Intent (`0x41000700391a00000008`, `22,572 gas`) on Base Sepolia:**  
-  `https://sepolia.basescan.org/tx/0xc9266c8ea8c9d87bc5ad5384e91fe6e424141028893fc4500364b81ff5a49356`
-* **Reactive Hub Deployment & Event Subscription (`SUBSCRIPTIONS [1]`) on Lasna:**  
-  `https://lasna.reactscan.net/tx/0xf27c623b8760f3983a012cce9f892b8a60da01bce7c626e771d53aba32c787de`
-* **Destination CallbackProxy Gas Reserve Deposit (`0.001 ETH`) on Base Sepolia:**  
-  `https://sepolia.basescan.org/tx/0x614dafa112e1bbad9a3b23b1c9fed8bca25cfa86cc88e0e24cc2a9aa71936a28`
+* **Origin 10-Byte Intent (`0xeb977a84...8348f93`) on Ethereum Sepolia:**  
+  [`https://sepolia.etherscan.io/tx/0xeb977a84585d606c4443eae172613ae40c1f8d084bcc2fad10f012e6b8348f93`](https://sepolia.etherscan.io/tx/0xeb977a84585d606c4443eae172613ae40c1f8d084bcc2fad10f012e6b8348f93)
+* **Latest `MorphReactiveHub` Deployment (`0xa8db0d80...77f0a4`) on Lasna:**  
+  [`https://lasna.reactscan.net/tx/0xa8db0d801ab920a0e90502af6b7d19fc00112645415a69dc29ae23c95877f0a4`](https://lasna.reactscan.net/tx/0xa8db0d801ab920a0e90502af6b7d19fc00112645415a69dc29ae23c95877f0a4)
+* **Autonomous ReactVM Execution & Callback Proof (`REACTIVE EXECUTIONS [1]`, `CALLBACKS [1]`, `STATUS: SUCCESS [CB:1]`):**  
+  [`https://lasna.reactscan.net/address/0xD815455E6B082003F5649Ec180FeFbe1073846c2`](https://lasna.reactscan.net/address/0xD815455E6B082003F5649Ec180FeFbe1073846c2)
+
+> **Note on Lasna Testnet Relay:** `MorphReactiveHub` autonomously detects the 10-byte MIP-001 log on Ethereum Sepolia, executes `react()` with `STATUS: SUCCESS [CB:1]`, and emits a valid `Callback` targeting `MorphDestinationVault` on Base Sepolia (`84532`). Final relay delivery on the Lasna testnet is currently affected by an upstream relay configuration error (`Invalid format of Config field 0`).
 
 ---
 
