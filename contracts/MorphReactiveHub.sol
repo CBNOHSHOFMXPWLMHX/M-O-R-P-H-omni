@@ -49,7 +49,7 @@ contract MorphReactiveHub is IReactive {
     address private constant SERVICE_ADDR = 0x0000000000000000000000000000000000fffFfF;
 
     uint256 private constant REACTIVE_IGNORE =
-        0xa65f96fc951c35ead38878e0f0b7a3c544b6e5dc3b6f122b9ae3f11253d96b6a;
+    0xa65f96fc951c35ead38878e0f0b7a3c744a6f5ccc1476b313353ce31712313ad;
 
     uint256 public constant MORPH_PACKET_TOPIC =
         0x4d4f5250485f5041434b45545f56310000000000000000000000000000000001;
